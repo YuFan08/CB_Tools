@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#07111f">
+  <title>登录 · Chaturbate 下载控制台</title>
+  <script>
+    try { document.documentElement.dataset.theme = localStorage.getItem("cb-theme") || "dark"; }
+    catch (_) { document.documentElement.dataset.theme = "dark"; }
+  </script>
+  <link rel="icon" href="/static/cb-icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/login.css">
+</head>
+<body>
+  <div class="aurora aurora-a"></div>
+  <div class="aurora aurora-b"></div>
+  <main class="login-shell">
+    <section class="visual-panel">
+      <div class="brand">
+        <img class="brand-mark" src="/static/cb-icon.svg" alt="CB">
+        <div><strong>CB Tools</strong><small>PRIVATE CONTROL CENTER</small></div>
+      </div>
+      <div class="visual-copy">
+        <h1>让每一次录制<br><em>安静而有序。</em></h1>
+        <p>主播监控、录制状态与文件管理，都留在只属于你的控制台里。</p>
+      </div>
+      <div class="privacy-note">
+        <span>⌾</span>
+        <div><strong>访问已受保护</strong><small>需要验证身份后才能进入面板</small></div>
+      </div>
+    </section>
+
+    <section class="form-panel">
+      <div class="mobile-brand">
+        <img class="brand-mark" src="/static/cb-icon.svg" alt="CB">
+        <strong>CB Tools</strong>
+      </div>
+      <div class="form-wrap">
+        <p class="kicker">SECURE SIGN IN</p>
+        <h2>欢迎回来</h2>
+        <p class="lead">登录以继续管理下载任务。</p>
+        <form id="loginForm">
+          <label>
+            <span>用户名</span>
+            <div class="field"><i>◇</i><input id="username" autocomplete="username" required autofocus placeholder="请输入用户名"></div>
+          </label>
+          <label>
+            <span>密码</span>
+            <div class="field"><i>⌁</i><input id="password" type="password" autocomplete="current-password" required placeholder="请输入密码"><button type="button" id="togglePassword" aria-label="显示密码">◉</button></div>
+          </label>
+          <div id="loginError" class="login-error hidden"></div>
+          <button class="submit" id="submitButton" type="submit"><span>进入控制台</span><b>→</b></button>
+        </form>
+      </div>
+    </section>
+  </main>
+  <script src="/static/login.js"></script>
+</body>
+</html>

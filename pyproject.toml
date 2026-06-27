@@ -1,0 +1,95 @@
+[project]
+name = "cb-tools"
+version = "0.1.0"
+description = "A high-performance, async Chaturbate stream monitor and downloader."
+readme = "README.md"
+requires-python = ">=3.13"
+authors = [
+    { name = "Dai YuFan", email = "mugonzi@126.com" }
+]
+dependencies = [
+    "fastapi>=0.115.0",
+    "httpx[http2]>=0.27.0",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.2.1",
+    "loguru>=0.7.2",
+    "psutil>=5.9.8",
+    "tenacity>=8.3.0",
+    "uvicorn[standard]>=0.34.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.4.0",
+]
+
+[project.scripts]
+cb-tools = "cb_tools.__main__:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ==========================================
+# 应用程序配置 (原 config.ini 统一收拢于此)
+# ==========================================
+[tool.cb_tools]
+# 默认配置，可通过 .env 或环境变量覆盖
+download_directory = "./downloads"
+models = [
+    "crazybabyyy",
+    "firumu",
+    "iamwendy7",
+    "jennycutey",
+    "julia_cristal",
+    "krissone",
+    "lonelyflowerr",
+    "misssweettie",
+    "rikka_moore",
+    "sayyokomia",
+    "sophia_lean",
+    "uwuxo",
+    "veliasai",
+]
+min_sleep_seconds = 600
+max_sleep_seconds = 900
+disk_usage_threshold = 95
+web_host = "0.0.0.0"
+web_port = 7000
+# 原始默认WebUI 登录凭据
+web_username = "admin"
+web_password = "12345678"
+proxy_enabled = false
+proxy_url = "http://127.0.0.1:7890"
+
+# ==========================================
+# 现代工具链配置 (Ruff & Pyright)
+# ==========================================
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "N", "UP", "ASYNC", "S", "B", "A",
+    "C4", "DTZ", "T10", "EM", "ISC", "G", "INP", "PIE", "T20",
+    "PYI", "PT", "Q", "RET", "SIM", "TID", "TCH", "ARG", "PTH", "ERA", "PL", "RUF"
+]
+ignore = [
+    "E501", # 由 formatter 处理长行
+    "S603", # subprocess without shell 安全
+    "PLR0913", # 允许超过 5 个参数
+]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "strict"
+reportMissingTypeStubs = false
+reportUnknownMemberType = false

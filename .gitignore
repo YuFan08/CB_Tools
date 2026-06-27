@@ -1,0 +1,15 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.ruff_cache
+cb_tools.runtime.json
+.uv-cache/
+# Virtual environments
+.venv
+logs/*.log
+avatars/
+downloads/
