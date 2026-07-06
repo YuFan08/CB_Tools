@@ -12,12 +12,11 @@ from loguru import logger
 
 from cb_tools.config import (
     AppConfig,
-    save_models_to_project_config,
     save_runtime_config,
 )
 from cb_tools.core.exceptions import DiskSpaceFullError
 from cb_tools.network.client import StreamMonitorClient
-from cb_tools.network.extractor import get_best_resolution_url, parse_ajax_response
+from cb_tools.network.extractor import parse_ajax_response
 from cb_tools.services.downloader import AsyncDownloader
 from cb_tools.utils.system import verify_disk_space
 
@@ -41,7 +40,6 @@ class StreamOrchestrator:
     def _persist_models(self) -> None:
         self.config = self.config.model_copy(update={"models": sorted(self.model_states)})
         save_runtime_config(self.config)
-        save_models_to_project_config(self.config.models)
 
     async def add_model(self, name: str) -> bool:
         name = name.strip().lower()
@@ -193,13 +191,8 @@ class StreamOrchestrator:
                 self.model_states[name] = "offline"
                 continue
             self.model_states[name] = "online"
-            best_url = await get_best_resolution_url(
-                str(stream_info.stream_url),
-                proxy_url=active_proxy,
-            )
             if name not in self.model_states or name in self.disabled_models:
                 continue
-            stream_info = stream_info.model_copy(update={"stream_url": best_url})
             started = await self.downloader.start(stream_info)
             if name not in self.model_states or name in self.disabled_models:
                 await self.downloader.stop(name)

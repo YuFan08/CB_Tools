@@ -7,7 +7,7 @@ import sys
 import uvicorn
 from loguru import logger
 
-from cb_tools.config import load_config, save_models_to_project_config
+from cb_tools.config import load_config
 from cb_tools.core.logger import setup_logger
 from cb_tools.services.orchestrator import StreamOrchestrator
 from cb_tools.services.web import create_web_app
@@ -17,7 +17,6 @@ from cb_tools.utils.system import verify_ffmpeg_installation
 async def _main_async() -> None:
     setup_logger()
     config = load_config()
-    save_models_to_project_config(config.models)
     orchestrator = StreamOrchestrator(config)
 
     try:

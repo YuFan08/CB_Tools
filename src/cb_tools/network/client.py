@@ -1,16 +1,12 @@
-"""基于 httpx 和 Tenacity 的防弹网络并发层。"""
+"""基于 httpx 的并发网络层。"""
 
 import asyncio
 from typing import Any, Self
 
 import httpx
 from loguru import logger
-from tenacity import (
-    AsyncRetrying,
-    retry_if_exception_type,
-    stop_after_attempt,
-    wait_exponential,
-)
+
+REQUEST_ATTEMPTS = 3
 
 
 class StreamMonitorClient:
@@ -58,16 +54,15 @@ class StreamMonitorClient:
             raise RuntimeError(msg)
 
         try:
-            async for attempt in AsyncRetrying(
-                stop=stop_after_attempt(3),
-                wait=wait_exponential(multiplier=1, min=2, max=10),
-                retry=retry_if_exception_type(httpx.RequestError),
-                reraise=True,
-            ):
-                with attempt:
+            for attempt in range(REQUEST_ATTEMPTS):
+                try:
                     resp = await self._client.request(method, url, **kwargs)
                     resp.raise_for_status()
                     return resp
+                except httpx.RequestError:
+                    if attempt == REQUEST_ATTEMPTS - 1:
+                        raise
+                    await asyncio.sleep(2**attempt)
         except httpx.HTTPStatusError as e:
             if e.response.status_code == httpx.codes.NOT_FOUND.value:
                 return None

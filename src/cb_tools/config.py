@@ -1,7 +1,6 @@
 """Application configuration with a small runtime overlay for WebUI edits."""
 
 import json
-import re
 import tomllib
 from pathlib import Path
 from typing import Any
@@ -113,40 +112,3 @@ def save_runtime_config(config: AppConfig, runtime_path: Path = RUNTIME_CONFIG_P
     temporary = runtime_path.with_suffix(".tmp")
     temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     temporary.replace(runtime_path)
-
-
-def save_models_to_project_config(
-    models: list[str], toml_path: Path = Path("pyproject.toml")
-) -> None:
-    """Write the managed broadcaster list back to the project's TOML config."""
-    if not toml_path.exists():
-        return
-
-    text = toml_path.read_text(encoding="utf-8")
-    section_match = re.search(
-        r"(?ms)^\[tool\.cb_tools\]\s*$.*?(?=^\[|\Z)",
-        text,
-    )
-    if not section_match:
-        msg = "pyproject.toml 中缺少 [tool.cb_tools] 配置段"
-        raise ConfigLoadError(msg)
-
-    model_lines = "\n".join(f'    "{name}",' for name in models)
-    model_block = f"models = [\n{model_lines}\n]"
-    section = section_match.group(0)
-    updated_section, count = re.subn(
-        r"(?ms)^models\s*=\s*\[.*?\]",
-        model_block,
-        section,
-        count=1,
-    )
-    if count == 0:
-        header_end = updated_section.find("\n") + 1
-        updated_section = (
-            updated_section[:header_end] + model_block + "\n" + updated_section[header_end:]
-        )
-
-    updated_text = text[: section_match.start()] + updated_section + text[section_match.end() :]
-    temporary = toml_path.with_suffix(".tmp")
-    temporary.write_text(updated_text, encoding="utf-8")
-    temporary.replace(toml_path)

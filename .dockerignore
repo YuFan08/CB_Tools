@@ -8,3 +8,10 @@ __pycache__
 .pyright
 downloads
 *.mp4
+
+.env
+conf
+logs
+avatars
+*.ts
+*.log
