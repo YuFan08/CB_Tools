@@ -223,7 +223,7 @@ class StreamOrchestrator:
         disk: dict[str, Any] = {"path": str(self.config.download_directory)}
         try:
             self.config.download_directory.mkdir(parents=True, exist_ok=True)
-            usage = psutil.disk_usage(str(self.config.download_directory.resolve().anchor))
+            usage = psutil.disk_usage(str(self.config.download_directory.resolve()))
             disk.update(percent=usage.percent, free=usage.free, total=usage.total)
         except Exception as exc:
             disk["error"] = str(exc)

@@ -28,8 +28,8 @@ def verify_disk_space(download_dir: Path, threshold_percent: int) -> None:
     # 确保目标路径存在, 否则在部分系统下 psutil 可能会抛出异常
     download_dir.mkdir(parents=True, exist_ok=True)
 
-    # 通过提取目录所在的锚点 (Windows: C:\\ , Linux: / ) 获取整体磁盘使用率
-    target_path = str(download_dir.resolve().anchor)
+    # 直接查询解析后的绝对路径以支持挂载点/数据卷的磁盘检测
+    target_path = str(download_dir.resolve())
     usage = psutil.disk_usage(target_path)
 
     if usage.percent >= threshold_percent:

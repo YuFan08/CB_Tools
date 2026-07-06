@@ -14,9 +14,7 @@ def parse_ajax_response(model_name: str, res_json: dict[str, Any]) -> StreamInfo
         if res_json.get("room_status") != "public" or not res_json.get("url"):
             return None
 
-        return StreamInfo.model_validate(
-            {"model_name": model_name, "stream_url": res_json["url"]}
-        )
+        return StreamInfo.model_validate({"model_name": model_name, "stream_url": res_json["url"]})
     except ValidationError as exc:
         logger.error(f"提取到非法 URL (模型: {model_name}), 已拦截: {exc}")
     except Exception as exc:

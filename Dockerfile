@@ -1,4 +1,4 @@
-FROM docker.m.daocloud.io/library/python:3.13-slim
+FROM python:3.13-slim
 
 USER root
 
@@ -22,7 +22,7 @@ RUN pip install --upgrade pip \
     && pip install uv \
     && uv sync --frozen --no-dev
 
-RUN mkdir -p /app/conf /app/downloads /app/logs
+RUN mkdir -p /app/conf /app/downloads /app/logs /app/avatars
 
 EXPOSE 7000
 
