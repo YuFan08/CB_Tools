@@ -36,23 +36,19 @@ build-backend = "hatchling.build"
 # 默认配置，可通过 .env 或环境变量覆盖
 download_directory = "./downloads"
 models = [
-    "crazybabyyy",
     "firumu",
     "iamwendy7",
-    "jennycutey",
     "julia_cristal",
     "krissone",
-    "lilly_colins",
     "lonelyflowerr",
-    "miaduval",
     "misssweettie",
     "rikka_moore",
-    "roxellesilvara",
-    "sayyokomia",
+    "yourlovelykat",
     "sophia_lean",
-    "uwuxo",
     "veliasai",
-    "vika54784",
+    "monika_reed1",
+    "bad__princess",
+    "unnabella"
 ]
 min_sleep_seconds = 600
 max_sleep_seconds = 900
