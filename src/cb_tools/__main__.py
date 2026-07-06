@@ -7,7 +7,7 @@ import sys
 import uvicorn
 from loguru import logger
 
-from cb_tools.config import load_config
+from cb_tools.config import DEFAULT_WEB_PASSWORD, load_config
 from cb_tools.core.logger import setup_logger
 from cb_tools.services.orchestrator import StreamOrchestrator
 from cb_tools.services.web import create_web_app
@@ -17,6 +17,11 @@ from cb_tools.utils.system import verify_ffmpeg_installation
 async def _main_async() -> None:
     setup_logger()
     config = load_config()
+    if config.web_password == DEFAULT_WEB_PASSWORD:
+        logger.critical(
+            "WebUI 正在使用默认占位密码, 登录已被禁用。请设置 CB_WEB_PASSWORD "
+            "或在运行时配置中修改 web_password 后重启。"
+        )
     orchestrator = StreamOrchestrator(config)
 
     try:

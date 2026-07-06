@@ -12,8 +12,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from cb_tools.core.exceptions import ConfigLoadError
 
-RUNTIME_CONFIG_PATH = Path("conf") / "cb_tools.runtime.json"
-LEGACY_RUNTIME_CONFIG_PATH = Path("cb_tools.runtime.json")
+APP_WORKING_DIR = Path.cwd().resolve()
+RUNTIME_CONFIG_PATH = APP_WORKING_DIR / "conf" / "cb_tools.runtime.json"
+LEGACY_RUNTIME_CONFIG_PATH = APP_WORKING_DIR / "cb_tools.runtime.json"
+AVATAR_DIR = APP_WORKING_DIR / "avatars"
+DEFAULT_WEB_PASSWORD = "__change_this_password_before_use__"  # noqa: S105
 
 
 class AppConfig(BaseSettings):
@@ -28,29 +31,41 @@ class AppConfig(BaseSettings):
     min_sleep_seconds: int = Field(default=600, ge=10)
     max_sleep_seconds: int = Field(default=900, ge=10)
     disk_usage_threshold: int = Field(default=95, ge=1, le=100)
-    web_host: str = Field(default="0.0.0.0")  # noqa: S104
+    web_host: str = Field(default="127.0.0.1")
     web_port: int = Field(default=7000, ge=1, le=65535)
     web_username: str = Field(default="admin", min_length=1, max_length=80)
-    web_password: str = Field(default="change-me-now", min_length=8, max_length=200)
+    web_password: str = Field(default=DEFAULT_WEB_PASSWORD, min_length=8, max_length=200)
     proxy_enabled: bool = Field(default=False)
-    proxy_url: str = Field(default="http://127.0.0.1:7890", min_length=1, max_length=500)
+    proxy_url: str = Field(default="http://127.0.0.1:7890", max_length=500)
     CB_API_URL: str = "https://chaturbate.com/get_edge_hls_url_ajax/"
 
     @field_validator("models", mode="before")
     @classmethod
     def normalize_models(cls, value: Any) -> list[str]:
+        if isinstance(value, str):
+            value = [item.strip() for item in value.split(",") if item.strip()]
         if not isinstance(value, list):
             return value
         return list(dict.fromkeys(str(item).strip().lower() for item in value if str(item).strip()))
 
-    @field_validator("proxy_url")
-    @classmethod
-    def validate_proxy_url(cls, value: str) -> str:
-        parsed = urlsplit(value)
-        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
-            msg = "Proxy URL must use http:// or https:// and include a host"
-            raise ValueError(msg)
-        return value.rstrip("/")
+    @model_validator(mode="after")
+    def validate_proxy_config(self) -> "AppConfig":
+        if self.proxy_enabled:
+            if not self.proxy_url.strip():
+                msg = "Proxy URL is required when proxy is enabled"
+                raise ValueError(msg)
+            parsed = urlsplit(self.proxy_url)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+                msg = "Proxy URL must use http:// or https:// and include a host"
+                raise ValueError(msg)
+        if self.proxy_url:
+            self.proxy_url = self.proxy_url.rstrip("/")
+        return self
+
+    @model_validator(mode="after")
+    def normalize_download_directory(self) -> "AppConfig":
+        self.download_directory = self.download_directory.expanduser().resolve()
+        return self
 
     @model_validator(mode="after")
     def validate_sleep_range(self) -> "AppConfig":

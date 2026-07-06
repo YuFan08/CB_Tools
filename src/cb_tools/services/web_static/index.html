@@ -52,24 +52,72 @@
 
       <section class="metrics">
         <article class="metric-card">
-          <div class="metric-icon live">●</div>
+          <div class="metric-icon live">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M23 7l-7 5 7 5V7z"/>
+              <rect x="1" y="5" width="15" height="14" rx="2" ry="2"/>
+              <circle cx="8" cy="12" r="2.5" fill="currentColor"/>
+            </svg>
+          </div>
           <div><small>正在录制</small><strong id="activeCount">—</strong></div>
           <span class="metric-note">ACTIVE</span>
         </article>
         <article class="metric-card">
-          <div class="metric-icon total">◫</div>
+          <div class="metric-icon total">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/>
+              <circle cx="9" cy="7" r="4"/>
+              <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
+              <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+            </svg>
+          </div>
           <div><small>主播总数</small><strong id="totalCount">—</strong></div>
           <span class="metric-note">MONITORED</span>
         </article>
         <article class="metric-card">
-          <div class="metric-icon clock">◷</div>
+          <div class="metric-icon clock">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <polyline points="12 6 12 12 16 14"/>
+            </svg>
+          </div>
           <div><small>下次检查</small><strong class="small-value" id="nextCheck">—</strong></div>
           <span class="metric-note">SCHEDULE</span>
         </article>
         <article class="metric-card disk-card">
-          <div class="metric-icon disk">⌁</div>
+          <div class="metric-icon disk">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="12" cy="5" rx="9" ry="3"/>
+              <path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/>
+              <path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>
+            </svg>
+          </div>
           <div class="disk-copy"><small>磁盘占用</small><strong class="small-value" id="diskUsage">—</strong></div>
           <div class="disk-track"><i id="diskBar"></i></div>
+          
+          <div class="disk-tooltip-box">
+            <div class="tooltip-header">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="tooltip-icon">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              <span class="tooltip-title">存储空间详情</span>
+            </div>
+            <div class="tooltip-body">
+              <div class="tooltip-row">
+                <span class="tooltip-label">已用 / 总共</span>
+                <span class="tooltip-val" id="tooltipUsedTotal">—</span>
+              </div>
+              <div class="tooltip-row">
+                <span class="tooltip-label">可用空间</span>
+                <span class="tooltip-val highlight" id="tooltipFree">—</span>
+              </div>
+              <div class="tooltip-divider"></div>
+              <div class="tooltip-row path-row">
+                <span class="tooltip-label">下载路径</span>
+                <span class="tooltip-val path-val" id="tooltipPath">—</span>
+              </div>
+            </div>
+          </div>
         </article>
       </section>
 
@@ -127,7 +175,7 @@
       <h2>添加主播</h2>
       <p class="modal-copy">输入 Chaturbate 主播名，加入后会立即检查状态。</p>
       <form id="addForm">
-        <label>主播名称<input id="modelName" required autocomplete="off" pattern="[A-Za-z0-9_]+" placeholder="例如：model_name"></label>
+        <label>主播名称<input id="modelName" required autocomplete="off" autocapitalize="none" spellcheck="false" inputmode="text" pattern="[A-Za-z0-9_]+" placeholder="例如：model_name"></label>
         <div class="modal-actions"><button type="button" class="btn ghost" data-close="addModal">取消</button><button class="btn primary" type="submit">添加并检查</button></div>
       </form>
     </div>

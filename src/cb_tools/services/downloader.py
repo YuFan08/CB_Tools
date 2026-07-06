@@ -5,6 +5,7 @@ import os
 import signal
 import subprocess
 import sys
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,9 +16,15 @@ from cb_tools.core.models import DownloadRecord, StreamInfo
 
 
 class AsyncDownloader:
-    def __init__(self, download_dir: Path, proxy_url: str | None = None) -> None:
+    def __init__(
+        self,
+        download_dir: Path,
+        proxy_url: str | None = None,
+        on_finished: Callable[[], None] | None = None,
+    ) -> None:
         self.download_dir = download_dir
         self.proxy_url = proxy_url
+        self.on_finished = on_finished
         self.active_processes: dict[str, asyncio.subprocess.Process] = {}
         self.records: dict[str, DownloadRecord] = {}
         self.finished_queue: asyncio.Queue[str] = asyncio.Queue()
@@ -101,6 +108,8 @@ class AsyncDownloader:
             record.return_code = process.returncode
         self.finished_queue.put_nowait(name)
         logger.info(f"Recording '{name}' ended with code {process.returncode}")
+        if self.on_finished:
+            self.on_finished()
 
     def get_finished(self) -> list[str]:
         finished: list[str] = []
@@ -144,5 +153,5 @@ class AsyncDownloader:
         return True
 
     async def shutdown(self) -> None:
-        for name in list(self.active_processes):
-            await self.stop(name)
+        if self.active_processes:
+            await asyncio.gather(*(self.stop(name) for name in list(self.active_processes)))

@@ -53,9 +53,9 @@ models = [
 min_sleep_seconds = 600
 max_sleep_seconds = 900
 disk_usage_threshold = 95
-web_host = "0.0.0.0"
+web_host = "127.0.0.1"
 web_port = 7000
-# 原始默认WebUI 登录凭据
+# WebUI 默认密码为不可登录占位值, 首次运行请修改或设置 CB_WEB_PASSWORD
 web_username = "admin"
 web_password = "88888888"
 proxy_enabled = false

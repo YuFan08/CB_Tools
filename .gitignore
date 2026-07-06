@@ -13,3 +13,4 @@ cb_tools.runtime.json
 logs/*.log
 avatars/
 downloads/
+*.log

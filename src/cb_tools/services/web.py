@@ -14,10 +14,10 @@ from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Resp
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, HttpUrl, field_validator
 
+from cb_tools.config import AVATAR_DIR, DEFAULT_WEB_PASSWORD
 from cb_tools.services.orchestrator import StreamOrchestrator
 
 STATIC_DIR = Path(__file__).with_name("web_static")
-AVATAR_DIR = Path("avatars")
 MODEL_PATTERN = re.compile(r"^[a-zA-Z0-9_]{1,80}$")
 AVATAR_PATTERN = re.compile(
     r"^data:image/(png|jpeg|webp|gif);base64,(.+)$",
@@ -61,7 +61,7 @@ class SettingsUpdate(BaseModel):
     disk_usage_threshold: int = Field(ge=1, le=100)
     api_url: HttpUrl
     proxy_enabled: bool = False
-    proxy_url: HttpUrl
+    proxy_url: str = Field(default="", max_length=500)
     web_username: str = Field(min_length=1, max_length=80)
     web_password: str = Field(default="", max_length=200)
 
@@ -119,12 +119,14 @@ def _decode_avatar(data_url: str) -> tuple[bytes, str]:
 
 
 def _install_authentication(app: FastAPI, orchestrator: StreamOrchestrator) -> None:
-    session_token = secrets.token_urlsafe(32)
+    active_sessions: set[str] = set()
     failed_attempts: dict[str, list[float]] = {}
 
     def is_authenticated(request: Request) -> bool:
         cookie = request.cookies.get(SESSION_COOKIE, "")
-        return bool(cookie) and hmac.compare_digest(cookie, session_token)
+        if not cookie:
+            return False
+        return any(hmac.compare_digest(cookie, token) for token in active_sessions)
 
     @app.middleware("http")
     async def require_login(request: Request, call_next) -> Response:  # type: ignore[no-untyped-def]
@@ -159,6 +161,11 @@ def _install_authentication(app: FastAPI, orchestrator: StreamOrchestrator) -> N
             )
 
         config = orchestrator.config
+        if config.web_password == DEFAULT_WEB_PASSWORD:
+            return JSONResponse(
+                {"detail": "WebUI 默认密码不可用于登录, 请先修改密码"},
+                status_code=503,
+            )
         username_matches = hmac.compare_digest(payload.username, config.web_username)
         password_matches = hmac.compare_digest(payload.password, config.web_password)
         if not (username_matches and password_matches):
@@ -167,10 +174,12 @@ def _install_authentication(app: FastAPI, orchestrator: StreamOrchestrator) -> N
             return JSONResponse({"detail": "用户名或密码错误"}, status_code=401)
 
         failed_attempts.pop(client_key, None)
+        user_token = secrets.token_urlsafe(32)
+        active_sessions.add(user_token)
         response = JSONResponse({"ok": True})
         response.set_cookie(
             SESSION_COOKIE,
-            session_token,
+            user_token,
             max_age=SESSION_MAX_AGE,
             httponly=True,
             samesite="strict",
@@ -180,7 +189,10 @@ def _install_authentication(app: FastAPI, orchestrator: StreamOrchestrator) -> N
         return response
 
     @app.post("/api/auth/logout", include_in_schema=False)
-    async def logout() -> Response:
+    async def logout(request: Request) -> Response:
+        cookie = request.cookies.get(SESSION_COOKIE, "")
+        if cookie:
+            active_sessions.discard(cookie)
         response = JSONResponse({"ok": True})
         response.delete_cookie(SESSION_COOKIE, path="/")
         return response
@@ -233,7 +245,7 @@ def create_web_app(orchestrator: StreamOrchestrator) -> FastAPI:  # noqa: PLR091
                 disk_usage_threshold=payload.disk_usage_threshold,
                 api_url=str(payload.api_url),
                 proxy_enabled=payload.proxy_enabled,
-                proxy_url=str(payload.proxy_url).rstrip("/"),
+                proxy_url=payload.proxy_url.rstrip("/"),
                 web_username=payload.web_username,
                 web_password=payload.web_password or None,
             )

@@ -200,7 +200,30 @@ function render() {
   const diskPercent = data.disk.percent;
   $("#diskUsage").textContent = diskPercent == null ? "不可用" : `${diskPercent}%`;
   $("#diskBar").style.width = `${Math.min(100, diskPercent || 0)}%`;
-  $("#diskUsage").title = diskPercent == null ? (data.disk.error || "") : `剩余 ${formatBytes(data.disk.free)}`;
+
+  const diskTooltip = $(".disk-tooltip-box");
+  if (diskTooltip) {
+    if (diskPercent == null) {
+      $("#tooltipUsedTotal").textContent = "不可用";
+      $("#tooltipFree").textContent = data.disk.error || "获取失败";
+      $("#tooltipPath").textContent = data.disk.path || "未知";
+      diskTooltip.classList.remove("low-space");
+    } else {
+      const freeBytes = data.disk.free || 0;
+      const totalBytes = data.disk.total || 0;
+      const usedBytes = Math.max(0, totalBytes - freeBytes);
+      $("#tooltipUsedTotal").textContent = `${formatBytes(usedBytes)} / ${formatBytes(totalBytes)}`;
+      $("#tooltipFree").textContent = formatBytes(freeBytes);
+      $("#tooltipPath").textContent = data.disk.path || "—";
+      
+      const threshold = data.disk.threshold || 90;
+      if (diskPercent >= threshold) {
+        diskTooltip.classList.add("low-space");
+      } else {
+        diskTooltip.classList.remove("low-space");
+      }
+    }
+  }
 
   const paused = data.monitoring_paused;
   $("#monitorOrb").classList.toggle("paused", paused);
@@ -446,6 +469,17 @@ $("#sidebarToggle").addEventListener("click", () => {
   applySidebar(!$("#appShell").classList.contains("sidebar-collapsed"));
 });
 applySidebar(initialSidebarCollapsed);
+
+$("#tooltipPath").addEventListener("click", () => {
+  const path = $("#tooltipPath").textContent;
+  if (path && path !== "—" && path !== "未知") {
+    navigator.clipboard.writeText(path).then(() => {
+      toast("下载路径已复制到剪贴板");
+    }).catch(() => {
+      toast("复制失败，请手动选择复制", true);
+    });
+  }
+});
 
 document.addEventListener("keydown", event => {
   if (event.key === "Escape") document.querySelectorAll(".modal-layer:not(.hidden)").forEach(layer => closeModal(layer.id));

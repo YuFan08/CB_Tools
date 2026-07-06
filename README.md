@@ -74,4 +74,16 @@ uv run cb-tools
 - 配置自动保存在 cb_tools.runtime.json，重启后继续生效
 - WebUI 需要登录，用户名和密码在 pyproject.toml 的 web_username、web_password 中修改
 
-服务默认监听 0.0.0.0:7000。如果端口暴露到公网，建议通过反向代理启用 HTTPS。
+服务默认监听 127.0.0.1:7000，默认密码是不可登录的安全占位值。首次运行前请通过以下任一方式设置强密码：
+
+```bash
+CB_WEB_PASSWORD='your-strong-password' uv run cb-tools
+```
+
+如果需要在 Docker 或局域网环境中暴露 WebUI，请显式设置监听地址：
+
+```bash
+CB_WEB_HOST=0.0.0.0 CB_WEB_PASSWORD='your-strong-password' uv run cb-tools
+```
+
+如果端口暴露到公网，必须修改默认密码，并建议通过反向代理启用 HTTPS。

@@ -176,3 +176,160 @@ td{font-size:13px}
 :root[data-theme="light"] #settingsForm .form-grid::-webkit-scrollbar-track{background:#edf3f7}
 :root[data-theme="light"] #settingsForm .form-grid::-webkit-scrollbar-thumb{background:#aebdca;border-color:#edf3f7}
 :root[data-theme="light"] #settingsForm .form-grid::-webkit-scrollbar-thumb:hover{background:#8fa1b2}
+
+/* Custom Disk Usage Tooltip Styles */
+.disk-card {
+  position: relative !important;
+  overflow: visible !important;
+}
+
+.disk-tooltip-box {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  right: 0;
+  width: 250px;
+  background: rgba(16, 31, 49, 0.95);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: var(--shadow);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transform: translateY(8px);
+  z-index: 100;
+  text-align: left;
+}
+
+/* Tooltip Hover Bridge to prevent premature closing */
+.disk-tooltip-box::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 16px;
+  background: transparent;
+}
+
+/* Tooltip Downward Arrow */
+.disk-tooltip-box::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  right: 28px;
+  border-width: 6px;
+  border-style: solid;
+  border-color: rgba(16, 31, 49, 0.95) transparent transparent transparent;
+}
+
+:root[data-theme="light"] .disk-tooltip-box {
+  background: rgba(248, 251, 254, 0.95);
+}
+
+:root[data-theme="light"] .disk-tooltip-box::after {
+  border-color: rgba(248, 251, 254, 0.95) transparent transparent transparent;
+}
+
+.disk-card:hover .disk-tooltip-box {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+/* Inner elements styling */
+.tooltip-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 6px;
+}
+
+.tooltip-icon {
+  color: var(--cyan);
+  flex-shrink: 0;
+}
+
+.tooltip-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: 0.5px;
+}
+
+.tooltip-body {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.tooltip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.tooltip-label {
+  color: var(--muted);
+}
+
+.tooltip-val {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltip-val.highlight {
+  color: var(--cyan);
+}
+
+.tooltip-divider {
+  height: 1px;
+  background: var(--line);
+  margin: 3px 0;
+}
+
+.tooltip-row.path-row {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.tooltip-val.path-val {
+  font-family: monospace, sans-serif;
+  font-size: 9px;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  cursor: pointer;
+  background: rgba(0, 0, 0, 0.15);
+  padding: 4px 6px;
+  border-radius: 4px;
+  border: 1px dashed var(--line);
+  transition: background 0.18s, color 0.18s;
+}
+
+:root[data-theme="light"] .tooltip-val.path-val {
+  background: rgba(0, 0, 0, 0.03);
+}
+
+.tooltip-val.path-val:hover {
+  background: rgba(60, 230, 208, 0.08);
+  color: var(--cyan);
+}
+
+/* Alert styling when disk space is low */
+.disk-tooltip-box.low-space .tooltip-icon {
+  color: var(--amber) !important;
+}
+
+.disk-tooltip-box.low-space .tooltip-val.highlight {
+  color: var(--amber) !important;
+}

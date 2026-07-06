@@ -24,15 +24,19 @@ from cb_tools.utils.system import verify_disk_space
 class StreamOrchestrator:
     def __init__(self, app_config: AppConfig) -> None:
         self.config = app_config
+        self._wake_event = asyncio.Event()
         active_proxy = app_config.proxy_url if app_config.proxy_enabled else None
-        self.downloader = AsyncDownloader(app_config.download_directory, active_proxy)
+        self.downloader = AsyncDownloader(
+            app_config.download_directory, active_proxy, on_finished=self._wake_event.set
+        )
         self.models_to_check: set[str] = set(app_config.models)
         self.disabled_models: set[str] = set()
-        self.retry_after: dict[str, datetime] = {}
+        self.next_check_at_per_model: dict[str, datetime] = {
+            name: datetime.now(UTC) for name in app_config.models
+        }
         self.model_states = dict.fromkeys(app_config.models, "waiting")
         self._is_running = False
         self.monitoring_paused = False
-        self._wake_event = asyncio.Event()
         self.next_check_at: datetime | None = None
         self.last_cycle_at: datetime | None = None
         self.last_error: str | None = None
@@ -47,6 +51,7 @@ class StreamOrchestrator:
             return False
         self.model_states[name] = "waiting"
         self.models_to_check.add(name)
+        self.next_check_at_per_model[name] = datetime.now(UTC)
         self._persist_models()
         self.trigger_check()
         return True
@@ -58,7 +63,7 @@ class StreamOrchestrator:
         await self.downloader.stop(name)
         self.models_to_check.discard(name)
         self.disabled_models.discard(name)
-        self.retry_after.pop(name, None)
+        self.next_check_at_per_model.pop(name, None)
         self.model_states.pop(name, None)
         self.downloader.records.pop(name, None)
         self._persist_models()
@@ -70,7 +75,7 @@ class StreamOrchestrator:
             return False
         self.disabled_models.add(name)
         self.models_to_check.discard(name)
-        self.retry_after.pop(name, None)
+        self.next_check_at_per_model.pop(name, None)
         await self.downloader.stop(name)
         self.model_states[name] = "paused"
         self._wake_event.set()
@@ -82,14 +87,16 @@ class StreamOrchestrator:
         self.disabled_models.discard(name)
         self.models_to_check.add(name)
         self.model_states[name] = "waiting"
+        self.next_check_at_per_model[name] = datetime.now(UTC)
         self.trigger_check()
         return True
 
     def trigger_check(self, name: str | None = None) -> None:
         if name:
-            self.retry_after.pop(name, None)
+            self.next_check_at_per_model[name] = datetime.now(UTC)
         else:
-            self.retry_after.clear()
+            for model_name in self.models_to_check:
+                self.next_check_at_per_model[model_name] = datetime.now(UTC)
         if (
             name
             and name in self.model_states
@@ -111,8 +118,10 @@ class StreamOrchestrator:
         self.trigger_check()
 
     async def stop_all_downloads(self) -> None:
-        for name in list(self.downloader.active_processes):
-            await self.pause_model(name)
+        if self.downloader.active_processes:
+            await asyncio.gather(
+                *(self.pause_model(name) for name in list(self.downloader.active_processes))
+            )
 
     def update_settings(
         self,
@@ -140,6 +149,7 @@ class StreamOrchestrator:
         if web_password:
             values["web_password"] = web_password
         new_config = AppConfig(**values)
+        new_config.download_directory.mkdir(parents=True, exist_ok=True)
         self.config = new_config
         self.downloader.download_dir = new_config.download_directory
         self.downloader.proxy_url = new_config.proxy_url if new_config.proxy_enabled else None
@@ -147,13 +157,16 @@ class StreamOrchestrator:
         self.trigger_check()
         return new_config
 
-    async def _handle_finished_downloads(self) -> None:
+    def _consume_finished_downloads(self) -> None:
         for name in self.downloader.get_finished():
             if name not in self.model_states or name in self.disabled_models:
                 continue
             self.model_states[name] = "online"
             self.models_to_check.add(name)
-            self.retry_after[name] = datetime.now(UTC) + timedelta(seconds=60)
+            self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
+
+    async def _handle_finished_downloads(self) -> None:
+        self._consume_finished_downloads()
 
     async def _execute_check_cycle(self) -> None:
         now = datetime.now(UTC)
@@ -163,14 +176,13 @@ class StreamOrchestrator:
             if (
                 name in self.model_states
                 and name not in self.disabled_models
-                and self.retry_after.get(name, now) <= now
+                and self.next_check_at_per_model.get(name, now) <= now
             )
         }
         if not targets:
             return
         checked_at = datetime.now(UTC)
         for name in targets:
-            self.retry_after.pop(name, None)
             self.model_states[name] = "checking"
 
         active_proxy = self.config.proxy_url if self.config.proxy_enabled else None
@@ -185,10 +197,17 @@ class StreamOrchestrator:
             data = result_map.get(name)
             if name in client.errors:
                 self.model_states[name] = "error"
+                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
                 continue
             stream_info = parse_ajax_response(name, data) if data else None
             if not stream_info:
                 self.model_states[name] = "offline"
+                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(
+                    seconds=random.randint(  # noqa: S311
+                        self.config.min_sleep_seconds,
+                        self.config.max_sleep_seconds,
+                    )
+                )
                 continue
             self.model_states[name] = "online"
             if name not in self.model_states or name in self.disabled_models:
@@ -202,11 +221,14 @@ class StreamOrchestrator:
             if started or name in self.downloader.active_processes:
                 self.models_to_check.discard(name)
                 self.model_states[name] = "recording"
+                self.next_check_at_per_model.pop(name, None)
             else:
                 self.model_states[name] = "online"
+                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
         self.last_cycle_at = checked_at
 
     def snapshot(self) -> dict[str, Any]:
+        self._consume_finished_downloads()
         models: list[dict[str, Any]] = []
         for name, status in sorted(self.model_states.items()):
             record = self.downloader.records.get(name)
@@ -224,13 +246,24 @@ class StreamOrchestrator:
         try:
             self.config.download_directory.mkdir(parents=True, exist_ok=True)
             usage = psutil.disk_usage(str(self.config.download_directory.resolve()))
-            disk.update(percent=usage.percent, free=usage.free, total=usage.total)
+            disk.update(
+                percent=usage.percent,
+                free=usage.free,
+                total=usage.total,
+                threshold=self.config.disk_usage_threshold,
+            )
         except Exception as exc:
             disk["error"] = str(exc)
 
+        next_check_at = (
+            min(self.next_check_at_per_model.values())
+            if self.next_check_at_per_model and not self.monitoring_paused
+            else self.next_check_at
+        )
+
         return {
             "monitoring_paused": self.monitoring_paused,
-            "next_check_at": self.next_check_at.isoformat() if self.next_check_at else None,
+            "next_check_at": next_check_at.isoformat() if next_check_at else None,
             "last_cycle_at": self.last_cycle_at.isoformat() if self.last_cycle_at else None,
             "last_error": self.last_error,
             "active_downloads": len(self.downloader.active_processes),
@@ -268,20 +301,14 @@ class StreamOrchestrator:
                     self.last_error = str(exc)
                     logger.exception(f"Monitor cycle failed: {exc}")
 
-                interval = (
-                    random.randint(  # noqa: S311
+                if self.next_check_at_per_model:
+                    nearest = min(self.next_check_at_per_model.values())
+                    interval = max(1, int((nearest - datetime.now(UTC)).total_seconds()))
+                else:
+                    interval = random.randint(  # noqa: S311
                         self.config.min_sleep_seconds,
                         self.config.max_sleep_seconds,
                     )
-                    if self.models_to_check
-                    else 5
-                )
-                if self.retry_after:
-                    nearest_retry = max(
-                        1,
-                        int((min(self.retry_after.values()) - datetime.now(UTC)).total_seconds()),
-                    )
-                    interval = min(interval, nearest_retry)
                 self.next_check_at = datetime.now(UTC) + timedelta(seconds=interval)
                 await self._wait(interval)
         finally:
