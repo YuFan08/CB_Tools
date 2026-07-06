@@ -101,8 +101,17 @@ def load_config(
         except Exception:
             logger.warning("Runtime config is invalid; using pyproject.toml values")
 
+    import os
+
+    env_keys_upper = {k.upper() for k in os.environ}
+    clean_config = config_data.copy()
+    for field_name in AppConfig.model_fields:
+        env_key = f"CB_{field_name.upper()}"
+        if env_key in env_keys_upper:
+            clean_config.pop(field_name, None)
+
     try:
-        return AppConfig(**config_data)
+        return AppConfig(**clean_config)
     except Exception as exc:
         msg = f"Configuration validation failed: {exc}"
         raise ConfigLoadError(msg) from exc

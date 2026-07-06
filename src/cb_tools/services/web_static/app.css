@@ -183,6 +183,10 @@ td{font-size:13px}
   overflow: visible !important;
 }
 
+.disk-card::after {
+  clip-path: inset(0 26px 34px 0);
+}
+
 .disk-tooltip-box {
   position: absolute;
   bottom: calc(100% + 12px);
