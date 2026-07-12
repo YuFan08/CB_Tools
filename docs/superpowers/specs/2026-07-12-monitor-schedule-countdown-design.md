@@ -2,15 +2,18 @@
 
 ## Goal
 
-Remove the transient "online but not recording" state after a recording ends, schedule the next check through the normal configured interval, and make the WebUI countdown advance one displayed second at a time.
+Use one global monitoring cycle for every broadcaster, remove transient post-download retries, and make the WebUI countdown advance one displayed second at a time.
 
 ## Backend behavior
 
-- When any recording process finishes normally or abnormally, an enabled model becomes `offline`.
-- The model is returned to the monitoring set and its next check is randomly scheduled between `min_sleep_seconds` and `max_sleep_seconds`.
-- The former fixed 60-second post-download retry is removed.
+- The orchestrator owns exactly one `next_check_at`; there is no per-model schedule.
+- At each cycle, all enabled models that are not currently recording are checked concurrently.
+- After each cycle, the next global interval is randomly selected between `min_sleep_seconds` and `max_sleep_seconds`.
+- When any recording process finishes normally or abnormally, an enabled model becomes `offline` and waits for the existing global deadline.
+- Recording completion, model addition, model removal, pause, and resume do not wake or reset the global cycle.
+- A manual check triggers one immediate global cycle for all eligible models and then starts a new full interval.
 - A manually paused model remains `paused`; consuming a queued downloader completion must not re-enable it.
-- The overview continues to expose the earliest enabled model schedule as `next_check_at`.
+- The overview exposes only the global cycle deadline as `next_check_at`.
 
 ## Frontend behavior
 
@@ -21,6 +24,6 @@ Remove the transient "online but not recording" state after a recording ends, sc
 
 ## Verification
 
-- Backend regression tests cover completed and failed recordings, configured interval bounds, and paused models.
+- Backend regression tests cover global batch membership, configured interval bounds, completed recordings, manual global checks, and paused models.
 - A focused JavaScript unit test covers deadline synchronization and one-second ticking.
 - The full Python test suite and lint checks must remain clean.

@@ -2,6 +2,7 @@ import asyncio
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Self
 from unittest.mock import AsyncMock, patch
 
 from cb_tools.config import AppConfig
@@ -23,6 +24,7 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_model_normalizes_and_persists(self) -> None:
         orchestrator = self.make_orchestrator()
+        orchestrator._wake_event.clear()
 
         with patch("cb_tools.services.orchestrator.save_runtime_config") as save_config:
             added = await orchestrator.add_model("Beta")
@@ -30,11 +32,12 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
         ensure(added)
         ensure("beta" in orchestrator.model_states)
         ensure("beta" in orchestrator.models_to_check)
-        ensure("beta" in orchestrator.next_check_at_per_model)
+        ensure(not hasattr(orchestrator, "next_check_at_per_model"))
+        ensure(not orchestrator._wake_event.is_set())
         ensure(orchestrator.config.models == ["alpha", "beta"])
         save_config.assert_called_once()
 
-    async def test_pause_model_stops_download_and_removes_schedule(self) -> None:
+    async def test_pause_model_stops_download_and_removes_from_global_cycle(self) -> None:
         orchestrator = self.make_orchestrator()
         orchestrator.downloader.stop = AsyncMock(return_value=True)  # type: ignore[method-assign]
 
@@ -45,9 +48,8 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
         ensure(orchestrator.model_states["alpha"] == "paused")
         ensure("alpha" in orchestrator.disabled_models)
         ensure("alpha" not in orchestrator.models_to_check)
-        ensure("alpha" not in orchestrator.next_check_at_per_model)
 
-    async def test_resume_model_readds_schedule_and_wakes_loop(self) -> None:
+    async def test_resume_model_waits_for_next_global_cycle(self) -> None:
         orchestrator = self.make_orchestrator()
         await orchestrator.pause_model("alpha")
         orchestrator._wake_event.clear()
@@ -57,24 +59,21 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
         ensure(resumed)
         ensure(orchestrator.model_states["alpha"] == "waiting")
         ensure("alpha" in orchestrator.models_to_check)
-        ensure("alpha" in orchestrator.next_check_at_per_model)
-        ensure(orchestrator._wake_event.is_set())
+        ensure(not orchestrator._wake_event.is_set())
 
-    async def test_finished_download_becomes_offline_and_uses_normal_interval(self) -> None:
+    async def test_finished_download_becomes_offline_without_changing_global_deadline(self) -> None:
         orchestrator = self.make_orchestrator()
-        orchestrator.config = orchestrator.config.model_copy(
-            update={"min_sleep_seconds": 600, "max_sleep_seconds": 900}
-        )
+        expected = datetime.now(UTC) + timedelta(minutes=10)
+        orchestrator.next_check_at = expected
+        orchestrator._wake_event.clear()
         orchestrator.downloader.finished_queue.put_nowait("alpha")
-        before = datetime.now(UTC) + timedelta(seconds=600)
 
         await orchestrator._handle_finished_downloads()
 
-        scheduled = orchestrator.next_check_at_per_model["alpha"]
         ensure(orchestrator.model_states["alpha"] == "offline")
         ensure("alpha" in orchestrator.models_to_check)
-        ensure(scheduled >= before)
-        ensure(scheduled <= datetime.now(UTC) + timedelta(seconds=900))
+        ensure(orchestrator.next_check_at == expected)
+        ensure(not orchestrator._wake_event.is_set())
 
     async def test_finished_download_does_not_revive_paused_model(self) -> None:
         orchestrator = self.make_orchestrator()
@@ -85,7 +84,6 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
 
         ensure(orchestrator.model_states["alpha"] == "paused")
         ensure("alpha" not in orchestrator.models_to_check)
-        ensure("alpha" not in orchestrator.next_check_at_per_model)
 
     async def test_snapshot_consumes_finished_download_before_reporting_status(self) -> None:
         orchestrator = self.make_orchestrator()
@@ -105,15 +103,67 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
 
         ensure(snapshot["models"][0]["status"] == "offline")
 
-    async def test_next_check_at_prefers_global_cycle_schedule(self) -> None:
+    async def test_snapshot_only_reports_global_cycle_schedule(self) -> None:
         orchestrator = self.make_orchestrator()
         expected = datetime.now(UTC) + timedelta(minutes=10)
         orchestrator.next_check_at = expected
-        orchestrator.next_check_at_per_model["alpha"] = datetime.now(UTC) + timedelta(seconds=5)
 
         snapshot = orchestrator.snapshot()
 
         ensure(snapshot["next_check_at"] == expected.isoformat())
+
+    async def test_manual_model_check_triggers_one_global_cycle(self) -> None:
+        orchestrator = self.make_orchestrator()
+        orchestrator.next_check_at = datetime.now(UTC) + timedelta(minutes=10)
+        orchestrator._wake_event.clear()
+
+        orchestrator.trigger_check("alpha")
+
+        ensure(orchestrator.next_check_at is not None)
+        ensure(orchestrator.next_check_at <= datetime.now(UTC))
+        ensure(orchestrator._wake_event.is_set())
+
+    async def test_global_cycle_checks_all_enabled_models_together(self) -> None:
+        orchestrator = StreamOrchestrator(
+            AppConfig(models=["alpha", "beta"], web_password=TEST_WEB_PASSWORD)
+        )
+        checked: list[set[str]] = []
+
+        class FakeClient:
+            def __init__(self, **_kwargs: object) -> None:
+                self.errors: set[str] = set()
+
+            async def __aenter__(self) -> Self:
+                return self
+
+            async def __aexit__(self, *_args: object) -> None:
+                return None
+
+            async def fetch_all_api(self, names: set[str]) -> dict[str, dict[str, object]]:
+                checked.append(names)
+                return {}
+
+        with patch("cb_tools.services.orchestrator.StreamMonitorClient", FakeClient):
+            await orchestrator._execute_check_cycle()
+
+        ensure(checked == [{"alpha", "beta"}])
+        ensure(orchestrator.model_states["alpha"] == "offline")
+        ensure(orchestrator.model_states["beta"] == "offline")
+
+    async def test_global_cycle_interval_uses_configured_range(self) -> None:
+        orchestrator = self.make_orchestrator()
+        expected_interval = 750
+        before = datetime.now(UTC) + timedelta(seconds=expected_interval)
+
+        with patch(
+            "cb_tools.services.orchestrator.random.randint", return_value=expected_interval
+        ):
+            interval = orchestrator._schedule_next_cycle()
+
+        ensure(interval == expected_interval)
+        ensure(orchestrator.next_check_at is not None)
+        ensure(orchestrator.next_check_at >= before)
+        ensure(orchestrator.downloader.on_finished is None)
 
 
 class AsyncDownloaderShutdownTest(unittest.IsolatedAsyncioTestCase):
