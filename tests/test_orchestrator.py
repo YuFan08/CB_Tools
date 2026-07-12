@@ -105,11 +105,11 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
 
         ensure(snapshot["models"][0]["status"] == "offline")
 
-    async def test_next_check_at_uses_nearest_model_schedule(self) -> None:
+    async def test_next_check_at_prefers_global_cycle_schedule(self) -> None:
         orchestrator = self.make_orchestrator()
-        expected = datetime.now(UTC) + timedelta(seconds=60)
-        orchestrator.next_check_at = datetime.now(UTC) - timedelta(seconds=30)
-        orchestrator.next_check_at_per_model["alpha"] = expected
+        expected = datetime.now(UTC) + timedelta(minutes=10)
+        orchestrator.next_check_at = expected
+        orchestrator.next_check_at_per_model["alpha"] = datetime.now(UTC) + timedelta(seconds=5)
 
         snapshot = orchestrator.snapshot()
 

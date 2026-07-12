@@ -254,11 +254,9 @@ class StreamOrchestrator:
         except Exception as exc:
             disk["error"] = str(exc)
 
-        next_check_at = (
-            min(self.next_check_at_per_model.values())
-            if self.next_check_at_per_model and not self.monitoring_paused
-            else self.next_check_at
-        )
+        next_check_at = self.next_check_at
+        if next_check_at is None and self.next_check_at_per_model and not self.monitoring_paused:
+            next_check_at = min(self.next_check_at_per_model.values())
 
         return {
             "monitoring_paused": self.monitoring_paused,
