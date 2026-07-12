@@ -161,9 +161,17 @@ class StreamOrchestrator:
         for name in self.downloader.get_finished():
             if name not in self.model_states or name in self.disabled_models:
                 continue
-            self.model_states[name] = "online"
-            self.models_to_check.add(name)
-            self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
+            self._schedule_normal_check(name)
+
+    def _schedule_normal_check(self, name: str, status: str = "offline") -> None:
+        self.model_states[name] = status
+        self.models_to_check.add(name)
+        self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(
+            seconds=random.randint(  # noqa: S311
+                self.config.min_sleep_seconds,
+                self.config.max_sleep_seconds,
+            )
+        )
 
     async def _handle_finished_downloads(self) -> None:
         self._consume_finished_downloads()
@@ -196,20 +204,12 @@ class StreamOrchestrator:
                 continue
             data = result_map.get(name)
             if name in client.errors:
-                self.model_states[name] = "error"
-                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
+                self._schedule_normal_check(name, status="error")
                 continue
             stream_info = parse_ajax_response(name, data) if data else None
             if not stream_info:
-                self.model_states[name] = "offline"
-                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(
-                    seconds=random.randint(  # noqa: S311
-                        self.config.min_sleep_seconds,
-                        self.config.max_sleep_seconds,
-                    )
-                )
+                self._schedule_normal_check(name)
                 continue
-            self.model_states[name] = "online"
             if name not in self.model_states or name in self.disabled_models:
                 continue
             started = await self.downloader.start(stream_info)
@@ -223,8 +223,7 @@ class StreamOrchestrator:
                 self.model_states[name] = "recording"
                 self.next_check_at_per_model.pop(name, None)
             else:
-                self.model_states[name] = "online"
-                self.next_check_at_per_model[name] = datetime.now(UTC) + timedelta(seconds=60)
+                self._schedule_normal_check(name)
         self.last_cycle_at = checked_at
 
     def snapshot(self) -> dict[str, Any]:

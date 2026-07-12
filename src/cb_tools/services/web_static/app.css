@@ -113,7 +113,6 @@ td{font-size:13px}
 :root[data-theme="light"] .logout-btn:hover{background:rgba(231,72,120,.07);color:#d74771}
 
 /* Proxy controls and stronger light-theme contrast */
-.badge.online{color:#66b9ff;background:rgba(68,154,236,.11)}
 .model-name{font-size:17px;line-height:1.35;font-weight:800}
 .proxy-setting{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:14px 15px;border:1px solid var(--line);border-radius:12px;background:rgba(67,112,151,.07)}
 .proxy-setting strong{display:block;color:var(--text);font-size:12px}.proxy-setting small{display:block;color:var(--muted);font-size:9px;margin-top:5px}
@@ -163,7 +162,6 @@ td{font-size:13px}
 :root[data-theme="light"] .file-name{color:#244b69;font-weight:700}
 :root[data-theme="light"] .file-cell small{color:#506b83;font-weight:600}
 :root[data-theme="light"] .badge.recording{color:#087e70;background:#d9f5ef}
-:root[data-theme="light"] .badge.online{color:#176ba8;background:#e1f1fc}
 :root[data-theme="light"] .badge.offline{color:#536b80;background:#e9eef3}
 :root[data-theme="light"] .badge.waiting,
 :root[data-theme="light"] .badge.checking{color:#315fbe;background:#e6edfd}

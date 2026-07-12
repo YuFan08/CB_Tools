@@ -5,14 +5,14 @@ const state = {
   overview: null, query: "", filter: "all", sort: savedSort,
   busy: false, avatarTarget: null,
 };
+const nextCheckClock = new CountdownClock();
 
 const statusPriority = {
-  recording: 0, online: 1, checking: 2, waiting: 3, offline: 4, error: 5, paused: 6,
+  recording: 0, checking: 1, waiting: 2, offline: 3, error: 4, paused: 5,
 };
 
 const statusInfo = {
   recording: ["正在录制", "recording"],
-  online: ["在线未录制", "online"],
   offline: ["未开播", "offline"],
   waiting: ["等待检查", "waiting"],
   checking: ["检查中", "checking"],
@@ -179,14 +179,17 @@ function updateDurations() {
   });
 }
 
-function updateNextCheck() {
+function updateNextCheck(syncFromOverview = false) {
   const data = state.overview;
   if (!data) return;
+  if (syncFromOverview) {
+    nextCheckClock.sync(data.next_check_at, data.monitoring_paused);
+  }
   if (!data.next_check_at || data.monitoring_paused) {
     $("#nextCheck").textContent = data.monitoring_paused ? "已暂停" : "等待中";
     return;
   }
-  const remain = Math.max(0, Math.ceil((new Date(data.next_check_at) - Date.now()) / 1000));
+  const remain = nextCheckClock.remaining ?? 0;
   $("#nextCheck").textContent = remain < 60 ? `${remain} 秒` : `${Math.floor(remain / 60)} 分 ${remain % 60} 秒`;
 }
 
@@ -235,7 +238,7 @@ function render() {
   alert.classList.toggle("hidden", !data.last_error);
   alert.textContent = data.last_error ? `运行提示：${data.last_error}` : "";
 
-  updateNextCheck();
+  updateNextCheck(true);
   renderRows();
 }
 
@@ -490,5 +493,6 @@ setInterval(() => refresh(true), 2000);
 setInterval(() => {
   if (!state.overview) return;
   updateDurations();
+  nextCheckClock.tick();
   updateNextCheck();
 }, 1000);

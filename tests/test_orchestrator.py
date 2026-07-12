@@ -60,17 +60,32 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
         ensure("alpha" in orchestrator.next_check_at_per_model)
         ensure(orchestrator._wake_event.is_set())
 
-    async def test_handle_finished_downloads_schedules_recheck_after_60_seconds(self) -> None:
+    async def test_finished_download_becomes_offline_and_uses_normal_interval(self) -> None:
         orchestrator = self.make_orchestrator()
+        orchestrator.config = orchestrator.config.model_copy(
+            update={"min_sleep_seconds": 600, "max_sleep_seconds": 900}
+        )
         orchestrator.downloader.finished_queue.put_nowait("alpha")
-        before = datetime.now(UTC) + timedelta(seconds=55)
+        before = datetime.now(UTC) + timedelta(seconds=600)
 
         await orchestrator._handle_finished_downloads()
 
         scheduled = orchestrator.next_check_at_per_model["alpha"]
-        ensure(orchestrator.model_states["alpha"] == "online")
+        ensure(orchestrator.model_states["alpha"] == "offline")
         ensure("alpha" in orchestrator.models_to_check)
         ensure(scheduled >= before)
+        ensure(scheduled <= datetime.now(UTC) + timedelta(seconds=900))
+
+    async def test_finished_download_does_not_revive_paused_model(self) -> None:
+        orchestrator = self.make_orchestrator()
+        await orchestrator.pause_model("alpha")
+        orchestrator.downloader.finished_queue.put_nowait("alpha")
+
+        await orchestrator._handle_finished_downloads()
+
+        ensure(orchestrator.model_states["alpha"] == "paused")
+        ensure("alpha" not in orchestrator.models_to_check)
+        ensure("alpha" not in orchestrator.next_check_at_per_model)
 
     async def test_snapshot_consumes_finished_download_before_reporting_status(self) -> None:
         orchestrator = self.make_orchestrator()
@@ -88,7 +103,7 @@ class StreamOrchestratorTest(unittest.IsolatedAsyncioTestCase):
 
         snapshot = orchestrator.snapshot()
 
-        ensure(snapshot["models"][0]["status"] == "online")
+        ensure(snapshot["models"][0]["status"] == "offline")
 
     async def test_next_check_at_uses_nearest_model_schedule(self) -> None:
         orchestrator = self.make_orchestrator()
