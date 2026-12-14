@@ -31,6 +31,7 @@ CB_Tools/
         │   └── models.py        # 业务状态模型
         ├── network/
         │   ├── client.py        # 高性能 HTTP/2 异步客户端
+        │   ├── hls.py           # LL-HLS 播放列表与音视频分片的本机转发
         │   └── extractor.py     # AJAX API 解析与流地址提取
         ├── services/
         │   ├── orchestrator.py  # 核心监控调度总线
@@ -55,6 +56,8 @@ disk_usage_threshold = 95
 
 ## 快速开发与运行
 
+需要系统 PATH 中可运行的 `ffmpeg`。在项目根目录运行以下命令。
+
 ```bash
 # 同步环境
 uv sync
@@ -62,3 +65,9 @@ uv sync
 # 启动程序
 uv run cb-tools
 ```
+
+按 `q` 停止录制并等待 MP4 写入完成。日志保存在 `logs/` 中，下载失败时会显示 FFmpeg 退出码和错误摘要。
+
+对于 `*.live.mmcdn.com` 的 LL-HLS 公开直播，程序使用 `curl-cffi` 读取最高码率的视频及对应音轨。每次录制会在 `127.0.0.1` 开启临时端口，供 FFmpeg 读取播放列表和分片，录制结束后自动关闭。其他流地址仍由 FFmpeg 直接读取。
+
+运行离线回归测试可使用 `uv run python -m unittest discover -v`。

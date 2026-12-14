@@ -2,15 +2,40 @@
 
 import asyncio
 import os
+import re
 import signal
 import subprocess
 import sys
+from contextlib import suppress
 from datetime import UTC, datetime
 from pathlib import Path
 
 from loguru import logger
 
 from cb_tools.core.models import StreamInfo
+from cb_tools.network.hls import HLSRelay
+
+_ERROR_BUFFER = 8192
+
+
+async def _read_errors(stderr: asyncio.StreamReader | None) -> str:
+    """持续排空管道, 只保留末尾的错误信息, 避免日志中出现签名地址。"""
+    tail = b""
+    if stderr is not None:
+        while chunk := await stderr.read(_ERROR_BUFFER):
+            tail = (tail + chunk)[-_ERROR_BUFFER:]
+    # 缓冲区开头可能是被截断的 URL, 丢弃不完整的首行。
+    if len(tail) == _ERROR_BUFFER:
+        tail = tail.partition(b"\n")[2]
+    message = re.sub(r"https?://\S+|\?\S+", "[URL]", tail.decode(errors="replace"))
+    return " ".join(message.split())[-1000:]
+
+
+def _has_output(output: Path) -> bool:
+    try:
+        return output.stat().st_size > 0
+    except OSError:
+        return False
 
 
 class AsyncDownloader:
@@ -23,7 +48,8 @@ class AsyncDownloader:
         # 维护已完成下载任务的队列
         self.finished_queue: asyncio.Queue[str] = asyncio.Queue()
         # 维护后台任务引用的强引用集合, 防止被垃圾回收
-        self._background_tasks: set[asyncio.Task] = set()
+        self._background_tasks: set[asyncio.Task[None]] = set()
+        self._stopping: set[str] = set()
 
     async def start(self, stream_info: StreamInfo) -> bool:
         """非阻塞地启动 FFmpeg 下载进程。"""
@@ -36,21 +62,6 @@ class AsyncDownloader:
         filename = f"{name.title()}_{timestamp}.mp4"
         output_file = self.download_dir / filename
 
-        # 核心: 使用 -loglevel error 和 -y 避免交互卡死
-        cmd = [
-            "ffmpeg",
-            "-i",
-            str(stream_info.stream_url),
-            "-c",
-            "copy",
-            "-y",
-            "-loglevel",
-            "error",
-            str(output_file),
-        ]
-
-        logger.opt(colors=True).info(f"开始为 '<green>{name.title()}</green>' <blue>下载...</blue>")
-
         # 设置跨平台子进程参数以支持后续的信号发送
         kwargs = {}
         if sys.platform == "win32":
@@ -59,35 +70,73 @@ class AsyncDownloader:
             # Unix 下, 使用 preexec_fn=os.setsid 会使得信号发送至整个进程组
             kwargs["start_new_session"] = True
 
+        url = stream_info.stream_url
+        relay = None
+        process = None
         try:
-            # 采用 pure asyncio 的子进程调用, 防止死锁
+            # 新版 LL-HLS 的主列表、音视频子列表和分片都需要兼容的 HTTP 客户端。
+            if (url.host or "").endswith(".live.mmcdn.com") and (url.path or "").endswith(
+                ("llhls.m3u8", "llhls_avc.m3u8", "llhls_hevc.m3u8")
+            ):
+                relay = HLSRelay(str(url))
+                kwargs["env"] = {**os.environ, "no_proxy": "127.0.0.1"}
+
             process = await asyncio.create_subprocess_exec(
-                *cmd,
+                "ffmpeg",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-n",
+                "-i",
+                relay.url if relay else str(url),
+                "-c",
+                "copy",
+                "-abort_on",
+                "empty_output",
+                str(output_file),
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
                 **kwargs,
             )
-
-            self.active_processes[name] = process
-            # 挂靠后台任务追踪生命周期, 确保强引用
-            task = asyncio.create_task(self._download_task(name, process))
-            self._background_tasks.add(task)
-            task.add_done_callback(self._background_tasks.discard)
-            return True
-
-        except Exception:
-            logger.critical("'ffmpeg' 命令未找到。请确保它已安装并在系统的PATH中。")
+        except OSError as exc:
+            logger.error("无法启动 '{}' 的下载: {}", name, exc)
             return False
+        finally:
+            if relay and process is None:
+                await relay.close()
 
-    async def _download_task(self, name: str, proc: asyncio.subprocess.Process) -> None:
-        """后台等待子进程结束, 确保资源回收并通知主循环"""
-        await proc.wait()
-        logger.opt(colors=True).info(f"下载 '<green>{name.title()}</green>' 已完成。")
-        # 从活动字典中剥离并放入完成队列
-        if name in self.active_processes:
-            del self.active_processes[name]
-        self.finished_queue.put_nowait(name)
+        self.active_processes[name] = process
+        task = asyncio.create_task(self._download_task(name, process, output_file, relay))
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+        logger.info("开始为 '{}' 下载...", name.title())
+        return True
+
+    async def _download_task(
+        self, name: str, proc: asyncio.subprocess.Process, output: Path, relay: HLSRelay | None
+    ) -> None:
+        """后台等待子进程结束, 确保资源回收并通知主循环。"""
+        try:
+            errors = await _read_errors(proc.stderr)
+            code = await proc.wait()
+            if name in self._stopping:
+                logger.info("已停止 '{}' 的下载。", name.title())
+            elif code or not await asyncio.to_thread(_has_output, output):
+                logger.error(
+                    "下载 '{}' 失败 (FFmpeg 退出码 {}): {}",
+                    name.title(),
+                    code,
+                    errors or "未生成有效文件",
+                )
+            else:
+                logger.info("下载 '{}' 已完成。", name.title())
+        finally:
+            self.active_processes.pop(name, None)
+            self._stopping.discard(name)
+            self.finished_queue.put_nowait(name)
+            if relay:
+                await relay.close()
 
     def get_finished(self) -> list[str]:
         """
@@ -100,50 +149,32 @@ class AsyncDownloader:
         return finished
 
     async def shutdown(self) -> None:
-        """优雅且异步地终止所有活动的 FFmpeg 进程, 主要解决跨平台强杀问题。"""
-        if not self.active_processes:
-            return
-
+        """先通过 stdin 请求 FFmpeg 写完 MP4, 超时后再发送信号。"""
         for name, proc in list(self.active_processes.items()):
             if proc.returncode is not None:
                 continue
 
-            logger.opt(colors=True).info(
-                f"正在终止 '<green>{name.title()}</green>' <blue>的下载...</blue>"
-            )
+            self._stopping.add(name)
+            logger.info("正在终止 '{}' 的下载...", name.title())
+            if proc.stdin:
+                with suppress(ConnectionError):
+                    proc.stdin.write(b"q")
+                    await proc.stdin.drain()
+                    proc.stdin.close()
             try:
-                # 方案 1: 尝试向 FFmpeg 进程组发送优雅退出信号
-                if sys.platform == "win32":
-                    os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
-                else:
-                    os.kill(proc.pid, signal.SIGINT)
-
-                # 给 FFmpeg 一点时间处理和保存 MP4 Atom
+                await asyncio.wait_for(proc.wait(), timeout=5.0)
+            except TimeoutError:
+                with suppress(OSError):
+                    if sys.platform == "win32":
+                        os.kill(proc.pid, signal.CTRL_BREAK_EVENT)
+                    else:
+                        proc.send_signal(signal.SIGINT)
                 try:
                     await asyncio.wait_for(proc.wait(), timeout=5.0)
-                    logger.opt(colors=True).info(
-                        f"'<green>{name.title()}</green>' <blue>已成功终止。</blue>"
-                    )
                 except TimeoutError:
-                    # 方案 2: 信号未生效或超时, 降级为通过 stdin 输入 'q'
-                    if proc.stdin:
-                        proc.stdin.write(b"q")
-                        await proc.stdin.drain()
-                        proc.stdin.close()
+                    logger.warning("'{}' 未能优雅退出, 将强制终止。", name.title())
+                    proc.kill()
+                    await proc.wait()
 
-                    try:
-                        await asyncio.wait_for(proc.wait(), timeout=5.0)
-                    except TimeoutError:
-                        # 方案 3: 依然超时, 执行强杀
-                        logger.opt(colors=True).warning(
-                            f"'<green>{name.title()}</green>' "
-                            "<red>未能优雅地终止, 将强制终止。</red>"
-                        )
-                        proc.kill()
-                        await proc.wait()
-
-            except Exception as e:
-                logger.error(f"终止 '{name}' 时发生异常: {e}")
-            finally:
-                if name in self.active_processes:
-                    del self.active_processes[name]
+        if self._background_tasks:
+            await asyncio.gather(*self._background_tasks)
